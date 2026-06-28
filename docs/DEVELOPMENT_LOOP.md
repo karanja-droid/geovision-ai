@@ -2,7 +2,7 @@
 
 **Repository**: `karanja-droid/geovision-ai`  
 **Goal**: Build a complete, production-ready web platform that uses AI and geospatial data to identify and rank high-potential mineral exploration targets (starting with Copper, Cobalt, and Lithium) across Southern Africa.  
-**Status**: Phase 0 Foundation **COMPLETE** (2026-06-28). Runnable MVP demo live on the `setup/foundation` branch / PR #13. Full code delivered (Docker, FastAPI + SQLModel + PostGIS, Streamlit with interactive map + exports, basic models, Copperbelt demo data). See PR for details.
+**Status**: Phase 0 + early Phase 1 **largely complete** (as of latest). Core: Docker/PostGIS/FastAPI/Streamlit skeleton + models + Alembic. AOI full support (WKT, GeoJSON upload, Shapefile .zip, interactive drawing on map). Basic prospectivity + exports. **Weather integration added** (Open-Meteo proxy with cache/timestamps, sidebar widget, map click context, PDF snapshot). Layer metadata basics and rich popups started. See branches/PRs for details. Next: deeper data layers (geology/geophysics with provenance), real feature store + ML, professional map querying.
 
 ---
 
@@ -261,8 +261,8 @@ Ready when you are, Peter. Let's build GeoVision AI systematically and ship some
 
 ---
 
-*Document generated for karanja-droid/geovision-ai — June 2026*  
-**Next update: after Phase 1 (data-foundation) completion**
+*Document generated/updated for karanja-droid/geovision-ai — June 2026*  
+**Progress note**: Weather (critical real-time feature), interactive AOI drawing, upload/shapefile, basic metadata & popups implemented on top of Phase 0 foundation. See code for Open-Meteo integration and drawing UX. Next major: full priority data layers with provenance + advanced prospectivity.
 
 ---
 

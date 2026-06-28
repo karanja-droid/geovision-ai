@@ -13,13 +13,14 @@ from backend.app.core.security import get_current_user  # used in routers
 # Routers
 from backend.app.api.v1.projects import router as projects_router
 from backend.app.api.v1.predict import router as predict_router
+from backend.app.api.v1.weather import router as weather_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("geovision")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("🚀 Starting GeoVision AI backend (Phase 0 + Phase 1 data layer enhancements)")
+    logger.info("🚀 Starting GeoVision AI backend (Phase 0 + Phase 1 data layer + weather integration)")
     # For demo/Phase 1: create tables if not using full migrations yet.
     # In production use Alembic. PostGIS extension should be enabled in the DB (docker compose does it).
     from backend.app.database import engine
@@ -68,6 +69,7 @@ async def root():
 # Include routers
 app.include_router(projects_router, prefix="/api/v1/projects", tags=["projects"])
 app.include_router(predict_router, prefix="/api/v1", tags=["predict"])
+app.include_router(weather_router, prefix="/api/v1", tags=["weather", "real-time"])
 
 if __name__ == "__main__":
     import uvicorn
