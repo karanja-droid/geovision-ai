@@ -19,10 +19,15 @@ logger = logging.getLogger("geovision")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("🚀 Starting GeoVision AI backend (Phase 0)")
-    # TODO Phase 0/1: connect DB, run lightweight checks
-    # from backend.app.database import engine  # when models ready
-    # ...
+    logger.info("🚀 Starting GeoVision AI backend (Phase 0 + Phase 1 data layer enhancements)")
+    # For demo/Phase 1: create tables if not using full migrations yet.
+    # In production use Alembic. PostGIS extension should be enabled in the DB (docker compose does it).
+    from backend.app.database import engine
+    from backend.app.models.core import SQLModel
+    # Import all models so metadata is populated for create_all
+    from backend.app.models import core, prospectivity  # noqa: F401
+    SQLModel.metadata.create_all(bind=engine)
+    logger.info("✅ DB tables ensured")
     yield
     logger.info("🛑 Shutting down GeoVision AI backend")
 

@@ -6,13 +6,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
-# System deps for geo libs + postgis client
+# System deps for geo libs (geopandas/fiona for shapefile/GeoJSON) + postgis client
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libpq-dev \
     gdal-bin \
     libgdal-dev \
     proj-bin \
+    libgeos-dev \
+    libspatialindex-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Install uv for fast installs (or fall back to pip)

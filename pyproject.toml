@@ -22,6 +22,7 @@ dependencies = [
 
   # Geospatial & Data
   "geopandas>=0.14.4",
+  "fiona>=1.9.0",
   "shapely>=2.0.4",
   "rasterio>=1.3.10",
   "pyproj>=3.6.1",

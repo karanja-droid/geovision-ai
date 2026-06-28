@@ -295,7 +295,39 @@ with col1:
         drawn = map_data["last_active_drawing"]
         if drawn and drawn.get("geometry"):
             st.session_state["pending_drawn_aoi"] = drawn
-            st.success("Drawing captured! Use the button in the Results panel to save it as the project's AOI.")
+
+    # Drawing instructions and controls (always visible in map area)
+    st.caption("Use the polygon/rectangle tools on the left side of the map to draw your AOI. Edit or delete with the edit tools. The drawing will be captured automatically.")
+
+    if "pending_drawn_aoi" in st.session_state:
+        st.success("New drawing captured.")
+        col_save, col_clear = st.columns(2)
+        with col_save:
+            if st.button("💾 Save Drawn AOI to Current Project", type="primary", key="save_drawn_top"):
+                drawn = st.session_state["pending_drawn_aoi"]
+                try:
+                    if drawn.get("type") == "Feature":
+                        geojson_payload = {"type": "FeatureCollection", "features": [drawn]}
+                    else:
+                        geojson_payload = drawn
+                    r = requests.post(
+                        f"{BACKEND}/api/v1/projects/{pid}/aoi",
+                        json={"geojson": geojson_payload},
+                        timeout=15
+                    )
+                    if r.ok:
+                        st.success(f"Drawn AOI saved to project #{pid}!")
+                        del st.session_state["pending_drawn_aoi"]
+                        st.rerun()
+                    else:
+                        st.error(f"Failed to save: {r.text}")
+                except Exception as e:
+                    st.error(f"Error saving AOI: {e}")
+        with col_clear:
+            if st.button("🗑️ Clear Current Drawing", key="clear_drawing_top"):
+                if "pending_drawn_aoi" in st.session_state:
+                    del st.session_state["pending_drawn_aoi"]
+                st.rerun()
 
 with col2:
     st.subheader("Results")
@@ -345,31 +377,8 @@ with col2:
     else:
         st.info("Run an analysis from the sidebar to populate targets and map layers.")
 
-    # Save drawn AOI (core of this inner loop)
-    if "pending_drawn_aoi" in st.session_state:
-        if st.button("💾 Save Drawn AOI to Current Project", type="primary"):
-            drawn = st.session_state["pending_drawn_aoi"]
-            try:
-                # Ensure proper FeatureCollection for the endpoint
-                if drawn.get("type") == "Feature":
-                    geojson_payload = {"type": "FeatureCollection", "features": [drawn]}
-                else:
-                    geojson_payload = drawn
-                r = requests.post(
-                    f"{BACKEND}/api/v1/projects/{pid}/aoi",
-                    json={"geojson": geojson_payload},
-                    timeout=15
-                )
-                if r.ok:
-                    st.success(f"Drawn AOI saved to project #{pid}!")
-                    # Clear pending and rerun to refresh
-                    del st.session_state["pending_drawn_aoi"]
-                    st.rerun()
-                else:
-                    st.error(f"Failed to save: {r.text}")
-            except Exception as e:
-                st.error(f"Error saving AOI: {e}")
+    # (Save button for drawn AOI is now in the map area above for better UX)
 
 st.divider()
-st.caption("Implements DEVELOPMENT_LOOP.md Phase 0 + Phase 1 (interactive drawing this loop). Backend + AI first, then UX. Validate on real Copperbelt geology.")
-st.caption("See issue #14 and open issues for next inner loops.")
+st.caption("Implements DEVELOPMENT_LOOP.md Phase 0 + Phase 1 (interactive AOI drawing + upload/shapefile support this loop). Backend + data first, then UX. Copperbelt focus.")
+st.caption("Drawing captured → Save to project → Used automatically in analysis via project AOI. See issue #14.")
