@@ -4,7 +4,7 @@
 
 Clean, structured implementation of the [DEVELOPMENT_LOOP.md](./docs/DEVELOPMENT_LOOP.md) — a disciplined iterative framework for solo technical founders to go from zero to deployed MVP with low technical debt and visible progress every cycle.
 
-> **Current Status**: Phase 0 Foundation complete (as of 2026-06-28). Runnable Docker environment + basic end-to-end MVP flow (project + AOI → prospectivity → interactive map + ranked targets → export). Following the exact recommended stack and process in the Loop doc.
+> **Current Status**: Phase 0 + Phase 1 advanced (latest). Full AOI (upload + interactive drawing), real-time weather (Open-Meteo integration with widget, map clicks, PDF snapshots), metadata basics, professional context. See updated DEVELOPMENT_LOOP.md and feature branches for weather + drawing details. MVP flow now includes operational weather data per the enhanced doc.
 
 ---
 
@@ -169,4 +169,4 @@ Ready when you are, Peter. Let's build something impressive systematically.
 
 ---
 
-*Generated as part of Phase 0 implementation of the DEVELOPMENT_LOOP.md — June 2026.*
+*Updated as part of Phase 0/1 completion including weather integration per the enhanced DEVELOPMENT_LOOP.md — June 2026.*
