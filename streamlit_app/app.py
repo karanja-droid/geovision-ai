@@ -13,6 +13,7 @@ Designed for fast iteration. Backend-first logic in Phase 0/2, viz here.
 import streamlit as st
 import folium
 from streamlit_folium import st_folium
+from folium.plugins import Draw
 import requests
 import json
 from datetime import datetime
@@ -56,9 +57,11 @@ def get_demo_aoi():
         }]
     }
 
-def call_predict(aoi_geojson, commodity="Cu"):
+def call_predict(aoi_geojson, commodity="Cu", project_id=None):
     try:
         payload = {"aoi_geojson": aoi_geojson, "commodity": commodity}
+        if project_id is not None:
+            payload["project_id"] = project_id
         r = requests.post(f"{BACKEND}/api/v1/predict", json=payload, timeout=15)
         r.raise_for_status()
         return r.json()
@@ -131,8 +134,16 @@ st.caption("Phase 0 MVP • Following DEVELOPMENT_LOOP.md • Copperbelt focus f
 with st.sidebar:
     st.header("Project & AOI")
     projects = fetch_projects()
-    proj_names = [p["name"] for p in projects]
-    selected = st.selectbox("Project", proj_names, index=0)
+    if not projects:
+        projects = [{"id": 0, "name": "Copperbelt Demo Project"}]
+    proj_map = {}
+    for p in projects:
+        label = f"{p.get('name', 'Unnamed')} (#{p.get('id', '?')})"
+        proj_map[label] = p
+    selected_label = st.selectbox("Project", list(proj_map.keys()), index=0)
+    current_proj = proj_map[selected_label]
+    pid = current_proj.get("id", 0)
+    selected = current_proj.get("name", "Demo")
 
     st.markdown("**AOI (demo or paste)**")
     use_demo = st.checkbox("Use Copperbelt Demo AOI", value=True)
@@ -144,6 +155,26 @@ with st.sidebar:
         disabled=use_demo
     )
 
+    st.markdown("**Upload AOI file (full support)**")
+    uploaded_aoi = st.file_uploader(
+        "GeoJSON (.geojson/.json) or Shapefile as .zip",
+        type=["geojson", "json", "zip"],
+        key=f"aoi_upload_{selected}"
+    )
+    if uploaded_aoi:
+        if st.button("📤 Upload & Set as AOI", key=f"upload_btn_{selected}"):
+            try:
+                files = {"file": (uploaded_aoi.name, uploaded_aoi.getvalue())}
+                r = requests.post(f"{BACKEND}/api/v1/projects/{pid}/aoi/upload", files=files, timeout=30)
+                if r.ok:
+                    st.success(f"AOI uploaded for project {pid}!")
+                    st.json(r.json())
+                    st.rerun()
+                else:
+                    st.error(r.text)
+            except Exception as e:
+                st.error(f"Upload failed: {e}")
+
     commodity = st.selectbox("Primary Commodity", ["Cu", "Co", "Li", "multi"], index=0)
 
     run_btn = st.button("🚀 Run Prospectivity Analysis", type="primary", use_container_width=True)
@@ -153,6 +184,24 @@ with st.sidebar:
     if st.button("Refresh projects"):
         st.rerun()
 
+    st.divider()
+    st.header("Phase 1 Data Layer Tools")
+    if st.button("🌱 Seed Demo Deposits (Copperbelt)"):
+        try:
+            r = requests.post(f"{BACKEND}/api/v1/seed-deposits", timeout=10)
+            st.success(r.json())
+        except Exception as e:
+            st.error(str(e))
+
+    if st.button("📍 Show Deposits Inside Current AOI"):
+        try:
+            r = requests.get(f"{BACKEND}/api/v1/deposits-in-aoi/{pid}", timeout=10)
+            data = r.json()
+            st.write(f"Found {data.get('count',0)} deposits inside AOI for project {pid}")
+            st.json(data.get("deposits_inside", []))
+        except Exception as e:
+            st.error(f"Query failed (may need to set AOI and seed deposits first): {e}")
+
 # Main area
 col1, col2 = st.columns([2, 1])
 
@@ -161,6 +210,21 @@ with col1:
 
     # Build map centered on Copperbelt
     m = folium.Map(location=[-12.5, 27.9], zoom_start=8, tiles="OpenStreetMap")
+
+    # Overlay current project AOI if available (from list which includes aoi_wkt)
+    current_aoi_wkt = current_proj.get("aoi_wkt")
+    if current_aoi_wkt:
+        try:
+            from shapely import wkt as shapely_wkt_for_overlay
+            geom = shapely_wkt_for_overlay.loads(current_aoi_wkt)
+            folium.GeoJson(
+                {"type": "Feature", "geometry": geom.__geo_interface__},
+                name="Current AOI",
+                style_function=lambda x: {"color": "purple", "weight": 3, "fillOpacity": 0.1}
+            ).add_to(m)
+            st.caption("Purple layer = current saved AOI for this project. Draw a new one to update.")
+        except Exception as e:
+            st.caption(f"Current AOI present but could not render overlay: {e}")
 
     # Deposits layer
     deposits = deposits_geojson()
@@ -202,7 +266,36 @@ with col1:
                     fill_opacity=0.25
                 ).add_to(m)
 
-    map_data = st_folium(m, width=None, height=520, returned_objects=["last_clicked"])
+    # Add Draw plugin for interactive AOI drawing (next loop feature)
+    Draw(
+        draw_options={
+            "polyline": False,
+            "polygon": True,
+            "rectangle": True,
+            "circle": False,
+            "marker": False,
+            "circlemarker": False,
+        },
+        edit_options={
+            "edit": True,
+            "remove": True,
+        }
+    ).add_to(m)
+
+    map_data = st_folium(
+        m,
+        width=None,
+        height=520,
+        key="aoi_draw_map",
+        returned_objects=["last_active_drawing", "last_clicked"]
+    )
+
+    # Capture drawing (the key part of this loop)
+    if map_data and map_data.get("last_active_drawing"):
+        drawn = map_data["last_active_drawing"]
+        if drawn and drawn.get("geometry"):
+            st.session_state["pending_drawn_aoi"] = drawn
+            st.success("Drawing captured! Use the button in the Results panel to save it as the project's AOI.")
 
 with col2:
     st.subheader("Results")
@@ -214,7 +307,7 @@ with col2:
                     [float(x.strip().split()[0]), float(x.strip().split()[1])] for x in aoi_text.replace("POLYGON((", "").replace("))", "").split(",")
                 ]]}}]}
             with st.spinner("Running prospectivity..."):
-                result = call_predict(aoi, commodity)
+                result = call_predict(aoi, commodity, project_id=pid)
                 st.session_state["last_result"] = result
                 st.session_state["last_project"] = selected
         else:
@@ -252,6 +345,31 @@ with col2:
     else:
         st.info("Run an analysis from the sidebar to populate targets and map layers.")
 
+    # Save drawn AOI (core of this inner loop)
+    if "pending_drawn_aoi" in st.session_state:
+        if st.button("💾 Save Drawn AOI to Current Project", type="primary"):
+            drawn = st.session_state["pending_drawn_aoi"]
+            try:
+                # Ensure proper FeatureCollection for the endpoint
+                if drawn.get("type") == "Feature":
+                    geojson_payload = {"type": "FeatureCollection", "features": [drawn]}
+                else:
+                    geojson_payload = drawn
+                r = requests.post(
+                    f"{BACKEND}/api/v1/projects/{pid}/aoi",
+                    json={"geojson": geojson_payload},
+                    timeout=15
+                )
+                if r.ok:
+                    st.success(f"Drawn AOI saved to project #{pid}!")
+                    # Clear pending and rerun to refresh
+                    del st.session_state["pending_drawn_aoi"]
+                    st.rerun()
+                else:
+                    st.error(f"Failed to save: {r.text}")
+            except Exception as e:
+                st.error(f"Error saving AOI: {e}")
+
 st.divider()
-st.caption("Implements DEVELOPMENT_LOOP.md Phase 0 + early visualization. Backend + AI first, then UX. Validate on real Copperbelt geology.")
-st.caption("Next: Phase 1 data layer (full AOI CRUD + PostGIS). See open issues on GitHub.")
+st.caption("Implements DEVELOPMENT_LOOP.md Phase 0 + Phase 1 (interactive drawing this loop). Backend + AI first, then UX. Validate on real Copperbelt geology.")
+st.caption("See issue #14 and open issues for next inner loops.")
