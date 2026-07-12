@@ -2,10 +2,15 @@
 GeoVision AI Backend — FastAPI application (Phase 0 foundation per DEVELOPMENT_LOOP.md)
 """
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
 import logging
+import sys
 
 from backend.app.core.config import settings
 from backend.app.core.security import get_current_user  # used in routers
@@ -18,17 +23,20 @@ from backend.app.api.v1.weather import router as weather_router
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("geovision")
 
+limiter = Limiter(key_func=get_remote_address)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("🚀 Starting GeoVision AI backend (Phase 0 + Phase 1 data layer + weather integration)")
-    # For demo/Phase 1: create tables if not using full migrations yet.
-    # In production use Alembic. PostGIS extension should be enabled in the DB (docker compose does it).
-    from backend.app.database import engine
-    from backend.app.models.core import SQLModel
-    # Import all models so metadata is populated for create_all
-    from backend.app.models import core, prospectivity  # noqa: F401
-    SQLModel.metadata.create_all(bind=engine)
-    logger.info("✅ DB tables ensured")
+    # Startup validation
+    if settings.environment == "production":
+        if settings.secret_key in ("dev-only-change-in-prod", ""):
+            logger.critical("SECRET_KEY is not set or is the default value. Refusing to start in production.")
+            sys.exit(1)
+        if "*" in settings.backend_cors_origins:
+            logger.critical("CORS origins contains wildcard '*' in production. Refusing to start.")
+            sys.exit(1)
+
+    logger.info("🚀 Starting GeoVision AI backend")
     yield
     logger.info("🛑 Shutting down GeoVision AI backend")
 
@@ -39,29 +47,33 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS (permissive for MVP demo)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+# CORS — deny by default; explicit origins required
+allow_creds = len(settings.backend_cors_origins) > 0 and "*" not in settings.backend_cors_origins
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.backend_cors_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=allow_creds,
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 @app.get("/health", tags=["system"])
-async def health():
+@limiter.exempt
+async def health(request: Request):
     """Liveness / readiness probe."""
     return {
         "status": "healthy",
         "app": settings.app_name,
-        "environment": settings.environment,
-        "phase": "0-foundation"
     }
 
 @app.get("/", tags=["system"])
-async def root():
+@limiter.exempt
+async def root(request: Request):
     return {
-        "message": "Welcome to GeoVision AI (Phase 0). See /docs and docs/DEVELOPMENT_LOOP.md",
+        "message": "Welcome to GeoVision AI. See /docs",
         "docs": "/docs",
         "health": "/health"
     }

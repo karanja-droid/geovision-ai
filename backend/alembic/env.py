@@ -19,9 +19,14 @@ if config.config_file_name is not None:
 # Add the parent path so we can import our models
 sys.path.insert(0, os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
+# Override sqlalchemy.url from DATABASE_URL env var
+database_url = os.environ.get("DATABASE_URL")
+if database_url:
+    config.set_main_option("sqlalchemy.url", database_url)
+
 from backend.app.database import engine as app_engine
 from backend.app.models.core import SQLModel  # import all models here for 'target_metadata'
-# from backend.app.models.prospectivity import ...  # when added
+from backend.app.models import prospectivity  # noqa: F401
 
 target_metadata = SQLModel.metadata
 

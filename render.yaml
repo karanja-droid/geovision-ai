@@ -3,7 +3,7 @@
 # This deploys the current clean implementation (FastAPI backend + Streamlit UI + PostGIS).
 #
 # Quick deploy:
-# 1. Push to GitHub.
+# 1. Ensure code is on GitHub main (or your branch).
 # 2. In Render.com: New > Blueprint > Connect repo > select this repo. It will use this render.yaml.
 # 3. After DB provisioned, use Render Shell for the DB or connect:
 #    psql $DATABASE_URL -c "CREATE EXTENSION IF NOT EXISTS postgis;"
@@ -37,6 +37,7 @@ services:
     region: oregon
     rootDir: .
     buildCommand: pip install -e .
+    preDeployCommand: alembic upgrade head
     startCommand: PYTHONPATH=. uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
@@ -61,7 +62,7 @@ services:
     region: oregon
     rootDir: .
     buildCommand: pip install -e .
-    startCommand: PYTHONPATH=. streamlit run streamlit_app/app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true --server.enableCORS false --server.enableXsrfProtection false
+    startCommand: PYTHONPATH=. streamlit run streamlit_app/app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true --server.enableCORS false --server.enableXsrfProtection true
     envVars:
       - key: ENVIRONMENT
         value: production

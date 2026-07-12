@@ -1,31 +1,35 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from typing import Dict, Any
-from sqlmodel import Session
+from sqlmodel import Session, select
+from slowapi import Limiter
+from slowapi.util import get_remote_address
+import json
 
 from backend.app.models.prospectivity import PredictRequest, PredictResponse
 from backend.app.services.prospectivity import run_demo_prospectivity
 from backend.app.core.security import get_current_user
 from backend.app.database import get_session
-from backend.app.models.core import Project as DBProject
+from backend.app.models.core import Project as DBProject, MineralOccurrence
+from data.seed.copperbelt_deposits import COPPERBELT_DEPOSITS
 from geoalchemy2.shape import to_shape
 from shapely import wkt as shapely_wkt
 from shapely.geometry import shape as shapely_shape
 
 router = APIRouter()
+limiter = Limiter(key_func=get_remote_address)
+
 
 @router.post("/predict", response_model=PredictResponse)
+@limiter.limit("20/minute")
 async def predict(
+    request: Request,
     req: PredictRequest,
     user: str = Depends(get_current_user),
     session: Session = Depends(get_session)
 ):
-    """Demo prospectivity inference (Phase 0/2).
-    If project_id is provided and aoi_geojson is empty, it will resolve the AOI
-    from the project's stored geometry (full support for uploaded AOIs).
-    """
+    """Demo prospectivity inference. Resolves AOI from project if project_id given."""
     aoi_geojson = req.aoi_geojson
 
-    # Prefer project's stored AOI if project_id is given (supports drawn/uploaded/text AOIs)
     if req.project_id:
         proj = session.get(DBProject, req.project_id)
         if proj and (proj.aoi_geom or proj.aoi_wkt):
@@ -43,10 +47,9 @@ async def predict(
                     }]
                 }
             except Exception:
-                pass  # fall back to provided aoi_geojson
+                pass
 
     if not aoi_geojson or aoi_geojson == {}:
-        # fallback to demo AOI if nothing provided
         aoi_geojson = {
             "type": "FeatureCollection",
             "features": [{
@@ -62,53 +65,50 @@ async def predict(
     result = run_demo_prospectivity(aoi_geojson, req.commodity, n_targets=12)
     return result
 
+
 @router.get("/deposits", response_model=Dict[str, Any])
-async def get_demo_deposits():
+@limiter.limit("60/minute")
+async def get_demo_deposits(
+    request: Request,
+    user: str = Depends(get_current_user),
+):
     """Known occurrences for overlay (Copperbelt demo)."""
     from data.seed.copperbelt_deposits import get_deposits_geojson
     return get_deposits_geojson()
 
-# Phase 1 enhancements: demo data loader + basic spatial query (deposits inside AOI)
-from fastapi import Depends, HTTPException
-from sqlmodel import Session, select
-from backend.app.database import get_session
-# (Depends/HTTPException already imported at top of file)
-from backend.app.models.core import MineralOccurrence, Project as DBProject
-from backend.app.data.seed.copperbelt_deposits import COPPERBELT_DEPOSITS
-from shapely import wkt as shapely_wkt
-from shapely.geometry import shape as shapely_shape
-import json
 
 @router.post("/seed-deposits")
+@limiter.limit("5/minute")
 async def seed_demo_deposits(
+    request: Request,
     user: str = Depends(get_current_user),
     session: Session = Depends(get_session)
 ):
-    """Phase 1 demo data loader: load Copperbelt known deposits into DB."""
+    """Load Copperbelt known deposits into DB."""
     existing = session.exec(select(MineralOccurrence)).all()
     if len(existing) > 5:
         return {"status": "already_seeded", "count": len(existing)}
     
     for d in COPPERBELT_DEPOSITS:
         occ = MineralOccurrence(
-            name=d.name,
-            commodity=d.commodity,
-            latitude=d.lat,
-            longitude=d.lon,
-            region=d.region
+            name=d.name, commodity=d.commodity,
+            latitude=d.lat, longitude=d.lon, region=d.region
         )
         occ.geom = f"SRID=4326;POINT({d.lon} {d.lat})"
         session.add(occ)
     session.commit()
     return {"status": "seeded", "count": len(COPPERBELT_DEPOSITS)}
 
+
 @router.get("/deposits-in-aoi/{project_id}")
+@limiter.limit("30/minute")
 async def deposits_in_aoi(
+    request: Request,
     project_id: int,
     user: str = Depends(get_current_user),
     session: Session = Depends(get_session)
 ):
-    """Phase 1 basic spatial query example: deposits inside project's AOI (shapely fallback; full ST_Contains in DB later)."""
+    """Deposits inside project's AOI."""
     proj = session.get(DBProject, project_id)
     if not proj or not proj.aoi_wkt:
         raise HTTPException(status_code=404, detail="Project or AOI not found")
@@ -119,8 +119,8 @@ async def deposits_in_aoi(
         try:
             gj = json.loads(proj.aoi_wkt)
             aoi_poly = shapely_shape(gj["features"][0]["geometry"] if "features" in gj else gj)
-        except:
-            raise HTTPException(status_code=400, detail="Invalid AOI WKT/GeoJSON")
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid AOI geometry")
     
     deposits = session.exec(select(MineralOccurrence)).all()
     inside = []
@@ -130,7 +130,7 @@ async def deposits_in_aoi(
                 pt = shapely_wkt.loads(d.geom.replace("SRID=4326;", ""))
                 if pt.within(aoi_poly):
                     inside.append({"id": d.id, "name": d.name, "commodity": d.commodity, "lat": d.latitude, "lon": d.longitude})
-            except:
+            except Exception:
                 pass
     
     return {"project_id": project_id, "deposits_inside": inside, "count": len(inside)}

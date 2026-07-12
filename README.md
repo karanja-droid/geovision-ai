@@ -170,3 +170,49 @@ Ready when you are, Peter. Let's build something impressive systematically.
 ---
 
 *Updated as part of Phase 0/1 completion including weather integration per the enhanced DEVELOPMENT_LOOP.md — June 2026.*
+
+## Deployment (beta.geo-miner.com)
+
+The app (Streamlit UI + FastAPI backend + PostGIS) is ready for deployment.
+
+**Recommended: Render (per doc and existing configs in project history)**
+
+1. Push this branch (or merge to main) to GitHub.
+2. In [Render](https://render.com) dashboard:
+   - New > Blueprint > Connect this GitHub repo.
+   - It will parse `render.yaml` and create:
+     - geovision-streamlit-beta (UI at beta.geo-miner.com)
+     - geovision-backend-beta (API)
+     - geovision-db-beta (Postgres)
+3. After DB is live:
+   - Use Render Shell (for DB service) or external tool:
+     `psql $DATABASE_URL -c "CREATE EXTENSION IF NOT EXISTS postgis;"`
+   - For backend service: Run `alembic upgrade head` (use Shell in the service, or set preDeployCommand).
+4. In Streamlit service > Settings > Custom Domains:
+   - Add `beta.geo-miner.com`
+   - In your DNS provider (for geo-miner.com):
+     - Add CNAME: `beta` -> `geovision-streamlit-beta.onrender.com`
+   - Render handles HTTPS.
+5. Set env if needed (BACKEND_URL should auto-resolve to the backend service URL; update in dashboard if the hostname changes).
+6. Optional: Add custom domain for backend like `api.beta.geo-miner.com` and update BACKEND_URL / CORS.
+
+**Test after deploy:**
+- Visit https://beta.geo-miner.com
+- Create project + AOI (upload/draw)
+- Check weather widget (real-time from Open-Meteo)
+- Run prospectivity
+- Export PDF (includes weather snapshot)
+- Verify /health, /docs on backend if exposed.
+
+**Notes:**
+- Free tier: Services sleep; upgrade for prod-like beta.
+- PostGIS on free DB: May require paid plan; test.
+- Update ALLOWED_ORIGINS/CORS in dashboard for your domains.
+- For full prod later: Add staging, custom api domain, monitoring, scale plans.
+- See `render.yaml` comments for details.
+- Alternative platforms: Fly.io (great Docker support + volumes), Railway.
+
+See DEVELOPMENT_LOOP.md Phase 5 for production notes.
+
+If DNS not resolving or 502s, check Render logs, DB connection, and that PostGIS is enabled.
+

@@ -1,19 +1,24 @@
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from typing import Optional
+import logging
 
 security = HTTPBearer(auto_error=False)
+logger = logging.getLogger("geovision.security")
 
-# Very simple demo "auth" for Phase 0.
-# Replace with real FastAPI Users / JWT / OAuth in Phase 4 per DEVELOPMENT_LOOP.md.
+# Demo auth for Phase 0/1. Replace with real JWT/OAuth in Phase 4 per DEVELOPMENT_LOOP.md.
 
 def get_current_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(security)) -> str:
     if credentials is None:
-        return "demo-user"  # unauthenticated demo mode for MVP
-    # In real: validate token, return user id or object
-    if credentials.credentials != "demo-token":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid demo token (use 'demo-token' or omit for demo mode)"
+            detail="Authentication required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if credentials.credentials != "demo-token":
+        logger.warning("Invalid token attempt from client")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token.",
         )
     return "demo-user"

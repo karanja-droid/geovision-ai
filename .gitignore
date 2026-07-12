@@ -173,7 +173,7 @@ alembic/versions/*.pyc
 backend/app/alembic/versions/*.pyc
 
 # uv
-uv.lock  # commit if you want reproducibility; some prefer to ignore for monorepos
+# uv.lock  # commit for reproducibility
 
 # Streamlit
 .streamlit/secrets.toml

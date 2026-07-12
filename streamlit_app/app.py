@@ -27,13 +27,15 @@ from typing import Optional, Dict, Any
 st.set_page_config(page_title="GeoVision AI", layout="wide", page_icon="🌍")
 
 BACKEND = os.getenv("BACKEND_URL", "http://localhost:8000")
+API_TOKEN = os.getenv("API_TOKEN", "demo-token")
+AUTH_HEADERS = {"Authorization": f"Bearer {API_TOKEN}"}
 
 # ---------- Helpers ----------
 
 @st.cache_data(ttl=60)
 def fetch_projects():
     try:
-        r = requests.get(f"{BACKEND}/api/v1/projects", timeout=5)
+        r = requests.get(f"{BACKEND}/api/v1/projects", headers=AUTH_HEADERS, timeout=5)
         return r.json()
     except Exception:
         return [{"id": 0, "name": "Copperbelt Demo Project (offline)", "country": "Zambia", "commodity": "Cu"}]
@@ -63,7 +65,7 @@ def call_predict(aoi_geojson, commodity="Cu", project_id=None):
         payload = {"aoi_geojson": aoi_geojson, "commodity": commodity}
         if project_id is not None:
             payload["project_id"] = project_id
-        r = requests.post(f"{BACKEND}/api/v1/predict", json=payload, timeout=15)
+        r = requests.post(f"{BACKEND}/api/v1/predict", json=payload, headers=AUTH_HEADERS, timeout=15)
         r.raise_for_status()
         return r.json()
     except Exception as e:
@@ -83,9 +85,9 @@ def call_predict(aoi_geojson, commodity="Cu", project_id=None):
 
 def deposits_geojson():
     try:
-        r = requests.get(f"{BACKEND}/api/v1/deposits", timeout=5)
+        r = requests.get(f"{BACKEND}/api/v1/deposits", headers=AUTH_HEADERS, timeout=5)
         return r.json()
-    except:
+    except Exception:
         # Fallback (same as backend seed)
         return {
             "type": "FeatureCollection",
@@ -99,7 +101,7 @@ def deposits_geojson():
 
 def get_weather(lat: float, lon: float, days: int = 3):
     try:
-        r = requests.get(f"{BACKEND}/api/v1/weather", params={"lat": lat, "lon": lon, "days": days}, timeout=8)
+        r = requests.get(f"{BACKEND}/api/v1/weather", params={"lat": lat, "lon": lon, "days": days}, headers=AUTH_HEADERS, timeout=8)
         return r.json()
     except Exception:
         return {"error": "Weather unavailable", "note": "Open-Meteo integration required"}
@@ -186,7 +188,7 @@ with st.sidebar:
         if st.button("📤 Upload & Set as AOI", key=f"upload_btn_{selected}"):
             try:
                 files = {"file": (uploaded_aoi.name, uploaded_aoi.getvalue())}
-                r = requests.post(f"{BACKEND}/api/v1/projects/{pid}/aoi/upload", files=files, timeout=30)
+                r = requests.post(f"{BACKEND}/api/v1/projects/{pid}/aoi/upload", files=files, headers=AUTH_HEADERS, timeout=30)
                 if r.ok:
                     st.success(f"AOI uploaded for project {pid}!")
                     st.json(r.json())
@@ -201,7 +203,8 @@ with st.sidebar:
     run_btn = st.button("🚀 Run Prospectivity Analysis", type="primary", use_container_width=True)
 
     st.divider()
-    st.caption("Backend: " + BACKEND)
+    if os.getenv("ENVIRONMENT") == "development":
+        st.caption("Dev mode")
     if st.button("Refresh projects"):
         st.rerun()
 
@@ -217,7 +220,7 @@ with st.sidebar:
             if nums:
                 wx_lon = sum(nums[0::2]) / len(nums[0::2])
                 wx_lat = sum(nums[1::2]) / len(nums[1::2])
-        except:
+        except Exception:
             pass
     weather = get_weather(wx_lat, wx_lon)
     if "error" not in weather and "current" in weather:
@@ -233,14 +236,14 @@ with st.sidebar:
     st.header("Phase 1 Data Layer Tools")
     if st.button("🌱 Seed Demo Deposits (Copperbelt)"):
         try:
-            r = requests.post(f"{BACKEND}/api/v1/seed-deposits", timeout=10)
+            r = requests.post(f"{BACKEND}/api/v1/seed-deposits", headers=AUTH_HEADERS, timeout=10)
             st.success(r.json())
         except Exception as e:
             st.error(str(e))
 
     if st.button("📍 Show Deposits Inside Current AOI"):
         try:
-            r = requests.get(f"{BACKEND}/api/v1/deposits-in-aoi/{pid}", timeout=10)
+            r = requests.get(f"{BACKEND}/api/v1/deposits-in-aoi/{pid}", headers=AUTH_HEADERS, timeout=10)
             data = r.json()
             st.write(f"Found {data.get('count',0)} deposits inside AOI for project {pid}")
             st.json(data.get("deposits_inside", []))
@@ -373,6 +376,7 @@ with col1:
                     r = requests.post(
                         f"{BACKEND}/api/v1/projects/{pid}/aoi",
                         json={"geojson": geojson_payload},
+                        headers=AUTH_HEADERS,
                         timeout=15
                     )
                     if r.ok:
@@ -430,7 +434,7 @@ with col2:
                 try:
                     # Simple: use Copperbelt centroid or fetch for current project if possible
                     weather_for_report = get_weather(-12.5, 27.9)
-                except:
+                except Exception:
                     pass
                 pdf_bytes = generate_pdf_report(
                     st.session_state.get("last_project", "Demo Project"),
